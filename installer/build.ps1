@@ -120,8 +120,8 @@ New-Item -ItemType Directory -Force -Path $guiOutput | Out-Null
 Write-Host 'Собираю графическое приложение Downloader Plus (WPF / .NET Framework 4.8)...'
 dotnet build $guiProject --configuration Release --output $guiOutput --verbosity minimal
 if ($LASTEXITCODE -ne 0) { throw 'Не удалось собрать графическое приложение WPF.' }
-$guiExe = Join-Path $guiOutput 'DownloaderPlus.exe'
-if (-not (Test-Path -LiteralPath $guiExe -PathType Leaf)) { throw 'После сборки не найден DownloaderPlus.exe.' }
+$guiExe = Join-Path $guiOutput 'LunarDownloader.exe'
+if (-not (Test-Path -LiteralPath $guiExe -PathType Leaf)) { throw 'После сборки не найден LunarDownloader.exe.' }
 
 
 
@@ -145,7 +145,7 @@ $installerScript = Join-Path $PSScriptRoot 'YandexMusicDownloaderPlus.iss'
 & $iscc "/DPayloadDir=$payload" "/DOutputDir=$OutputDirectory" $installerScript
 if ($LASTEXITCODE -ne 0) { throw "Компиляция установщика завершилась с кодом $LASTEXITCODE." }
 
-$setupExe = Join-Path $OutputDirectory 'YandexMusicDownloaderPlus-Setup-0.3.0.exe'
+$setupExe = Join-Path $OutputDirectory 'LunarDownloader-Setup-0.3.0.exe'
 if (-not (Test-Path -LiteralPath $setupExe -PathType Leaf)) { throw "Итоговый EXE не найден: $setupExe" }
 
 # Install the just-built setup silently on the Windows runner and invoke the
@@ -161,7 +161,7 @@ if ($smokeInstall.ExitCode -ne 0) {
 }
 
 $installedLauncher = Join-Path $smokeDir 'runtime\Scripts\yandex-music-downloader.exe'
-$installedGui = Join-Path $smokeDir 'app\DownloaderPlus.exe'
+$installedGui = Join-Path $smokeDir 'app\LunarDownloader.exe'
 $installedPython = Join-Path $smokeDir 'runtime\python.exe'
 $installedScript = Join-Path $smokeDir 'YandexMusicDownloader.ps1'
 $installedInventory = Join-Path $smokeDir 'tools\source_inventory.py'
