@@ -20,3 +20,24 @@ def classify_error(error: Exception) -> RetryDecision:
         if isinstance(error.reason, (TimeoutError, ConnectionResetError, ConnectionAbortedError)):
             return RetryDecision.RETRY
     return RetryDecision.STOP
+
+
+def retry_request(operation, cancelled, *, attempts=3, sleep=None):
+    """Retry only transient failures, with bounded cancellation-aware delays."""
+    import time
+    if sleep is None:
+        sleep = time.sleep
+    if not 1 <= attempts <= 5:
+        raise ValueError("attempts must be between 1 and 5")
+    for attempt in range(attempts):
+        if cancelled():
+            raise InterruptedError("Request cancelled")
+        try:
+            return operation()
+        except Exception as error:
+            if attempt + 1 == attempts or classify_error(error) != RetryDecision.RETRY:
+                raise
+            for _ in range(10 * (2 ** attempt)):
+                if cancelled():
+                    raise InterruptedError("Request cancelled") from error
+                sleep(0.1)
