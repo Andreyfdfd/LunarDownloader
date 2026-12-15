@@ -671,6 +671,7 @@ def download(url: str,
 
     last_path = str(out_dir)
     total = len(tracks)
+    failures = 0
     for i, t in enumerate(tracks, 1):
         if cancel_check():
             raise YMCancelled()
@@ -683,12 +684,39 @@ def download(url: str,
         except YMCancelled:
             raise
         except Exception as e:
-            progress_cb({'status': 'error', 'message': f'пропущен: {e}'})
+            failures += 1
+            progress_cb({'status': 'error', 'message': f'пропущен: {type(e).__name__}'})
+    if failures:
+        raise RuntimeError(f'Batch incomplete: {total - failures}/{total} succeeded')
     progress_cb({'status': 'finished'})
     return last_path
 
 
 def _download_one(track: dict, out_dir: Path, token: str,
+                  progress_cb: Callable, cancel_check: Callable,
+                  quality: str = 'auto', want_lyrics: bool = False) -> Path:
+    import tempfile
+    if __package__:
+        from .safe_publish import publish_audio
+    else:
+        from safe_publish import publish_audio
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.lunar-stage-', dir=out_dir) as stage:
+        staged = _download_one_staged(track, Path(stage), token, progress_cb,
+                                      cancel_check, quality, want_lyrics)
+        if cancel_check():
+            raise YMCancelled()
+        def validate(path):
+            import mutagen
+            audio = mutagen.File(path)
+            return bool(_detect_container(path) and audio is not None
+                        and getattr(audio.info, 'length', 0) > 0)
+        destination = publish_audio(staged, out_dir / staged.name, validate)
+        progress_cb({'status': 'finished'})
+        return destination
+
+
+def _download_one_staged(track: dict, out_dir: Path, token: str,
                   progress_cb: Callable, cancel_check: Callable,
                   quality: str = 'auto', want_lyrics: bool = False) -> Path:
     if cancel_check():
@@ -740,6 +768,8 @@ def _download_one(track: dict, out_dir: Path, token: str,
                     downloaded += len(chunk)
                     progress_cb({'status': 'downloading',
                                  'downloaded_bytes': downloaded, 'total_bytes': total})
+    if total is not None and downloaded != total:
+        raise RuntimeError('Incomplete audio transfer')
     # Лучше честная ошибка, чем молча сохранённый пустой файл (обсуждение #51)
     if out_path.stat().st_size < 1024:
         size = out_path.stat().st_size
@@ -797,7 +827,6 @@ def _download_one(track: dict, out_dir: Path, token: str,
     cover_bytes = _fetch_cover_bytes(cover_uri) if cover_uri else None
     _embed_metadata_and_cover(out_path, codec, track, cover_bytes)
 
-    progress_cb({'status': 'finished'})
     return out_path
 
 
