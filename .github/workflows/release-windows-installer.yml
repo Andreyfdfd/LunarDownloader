@@ -51,7 +51,7 @@ jobs:
       - name: Upload build artifact for diagnostics
         uses: actions/upload-artifact@v4
         with:
-          name: YandexMusicDownloaderPlus-Windows-Installer
+          name: LunarDownloader-Windows-Installer
           path: artifacts/output/*
           if-no-files-found: error
           retention-days: 14
@@ -90,5 +90,5 @@ jobs:
 
             В релиз приложены SHA256SUMS.txt и установщик Windows. Установщик не подписан сертификатом издателя, поэтому SmartScreen может показать предупреждение.
           files: |
-            artifacts/output/YandexMusicDownloaderPlus-Setup-0.3.0.exe
+            artifacts/output/LunarDownloader-Setup-0.3.0.exe
             artifacts/output/SHA256SUMS.txt
