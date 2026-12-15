@@ -12,9 +12,11 @@
     <Product>Lunar Downloader</Product>
     <Company>Andreyfdfd</Company>
     <Version>0.3.0</Version>
+    <ApplicationIcon>lunar-moon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="lunar-moon.png" />
     <Reference Include="System.Security" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Runtime.Serialization" />
