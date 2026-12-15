@@ -82,7 +82,10 @@ $coreTests = @(
 for ($i = 0; $i -lt $coreTests.Count; $i++) {
     Write-Progress -Activity 'Lunar Core tests' -Status $coreTests[$i] -PercentComplete ([int](100 * $i / $coreTests.Count))
     Write-Host "Running $($coreTests[$i])"
-    & $embeddedPython -W error::ResourceWarning (Join-Path $repoRoot ('tools\' + $coreTests[$i])) -v
+    $testPath = Join-Path $repoRoot ('tools\' + $coreTests[$i])
+    # Embedded CPython uses an isolated ._pth configuration; add the test
+    # directory explicitly rather than relying on PYTHONPATH or script paths.
+    & $embeddedPython -W error::ResourceWarning -c "import sys, runpy, pathlib; p = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(p.parent)); sys.argv = [str(p), '-v']; runpy.run_path(str(p), run_name='__main__')" $testPath
     if ($LASTEXITCODE -ne 0) { throw "Core test failed: $($coreTests[$i])" }
 }
 Write-Progress -Activity 'Lunar Core tests' -Completed
