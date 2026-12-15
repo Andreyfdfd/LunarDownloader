@@ -145,8 +145,16 @@ def _headers(token: Optional[str], extra: Optional[dict] = None) -> dict:
 
 def _api_get(path: str, token: Optional[str]) -> dict:
     req = urllib.request.Request(f'{API_BASE}{path}', headers=_headers(token))
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode('utf-8'))
+    if __package__:
+        from .retry_policy import retry_request
+    else:
+        from retry_policy import retry_request
+
+    def request():
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+
+    data = retry_request(request, lambda: False)
     return data.get('result', data)
 
 
