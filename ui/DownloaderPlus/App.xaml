@@ -3,15 +3,15 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
-        <Color x:Key="WindowColor">#111827</Color>
-        <Color x:Key="PanelColor">#1F2937</Color>
-        <Color x:Key="PanelRaisedColor">#273449</Color>
-        <Color x:Key="AccentColor">#8B5CF6</Color>
-        <Color x:Key="AccentHoverColor">#A78BFA</Color>
-        <Color x:Key="TextColor">#F8FAFC</Color>
-        <Color x:Key="MutedColor">#9CA3AF</Color>
-        <Color x:Key="BorderColor">#374151</Color>
-        <Color x:Key="SuccessColor">#34D399</Color>
+        <Color x:Key="WindowColor">#111114</Color>
+        <Color x:Key="PanelColor">#19191D</Color>
+        <Color x:Key="PanelRaisedColor">#25252A</Color>
+        <Color x:Key="AccentColor">#FFDF00</Color>
+        <Color x:Key="AccentHoverColor">#FFE84A</Color>
+        <Color x:Key="TextColor">#FFFFFF</Color>
+        <Color x:Key="MutedColor">#B8B8C0</Color>
+        <Color x:Key="BorderColor">#303035</Color>
+        <Color x:Key="SuccessColor">#A6DF4F</Color>
         <Color x:Key="WarningColor">#FBBF24</Color>
         <SolidColorBrush x:Key="WindowBrush" Color="{StaticResource WindowColor}"/>
         <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource PanelColor}"/>
@@ -28,18 +28,18 @@
             <Setter Property="FontFamily" Value="Segoe UI"/>
         </Style>
         <Style TargetType="TextBox">
-            <Setter Property="Foreground" Value="#F8FAFC"/>
-            <Setter Property="Background" Value="#111827"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Background" Value="#111114"/>
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12,9"/>
             <Setter Property="FontSize" Value="14"/>
-            <Setter Property="CaretBrush" Value="#F8FAFC"/>
-            <Setter Property="SelectionBrush" Value="#6D28D9"/>
+            <Setter Property="CaretBrush" Value="#FFFFFF"/>
+            <Setter Property="SelectionBrush" Value="#665900"/>
         </Style>
         <Style TargetType="PasswordBox">
-            <Setter Property="Foreground" Value="#F8FAFC"/>
-            <Setter Property="Background" Value="#111827"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Background" Value="#111114"/>
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12,9"/>
@@ -57,10 +57,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#374151"/>
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#303035"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#44356A"/>
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#49431C"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="ItemBorder" Property="Opacity" Value="0.5"/>
@@ -87,7 +87,7 @@
                                                 BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
                                                 BorderThickness="1" CornerRadius="6">
                                             <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"
-                                                  Data="M 0 0 L 4 4 L 8 0" Stroke="#F8FAFC" StrokeThickness="1.5"/>
+                                                  Data="M 0 0 L 4 4 L 8 0" Stroke="#FFFFFF" StrokeThickness="1.5"/>
                                         </Border>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
@@ -107,10 +107,10 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="BorderBrush" Value="#A78BFA"/>
+                                <Setter Property="BorderBrush" Value="#FFE84A"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter Property="BorderBrush" Value="#A78BFA"/>
+                                <Setter Property="BorderBrush" Value="#FFE84A"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.5"/>
@@ -134,13 +134,14 @@
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="border" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"
                                               Margin="{TemplateBinding Padding}"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -156,6 +157,7 @@
             </Setter>
         </Style>
         <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Foreground" Value="#0C0C0F"/>
             <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
         </Style>
@@ -187,7 +189,7 @@
         <Style TargetType="ProgressBar">
             <Setter Property="Height" Value="8"/>
             <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="Background" Value="#374151"/>
+            <Setter Property="Background" Value="#303035"/>
             <Setter Property="BorderThickness" Value="0"/>
         </Style>
     </Application.Resources>
