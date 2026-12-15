@@ -6,6 +6,7 @@ on:
       - release/windows-installer-preview
       - feature/backend-failover-and-library-export
       - feature/native-desktop-app
+      - feature/lunar-core-stability
       - main
   pull_request:
     branches:
