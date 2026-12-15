@@ -59,3 +59,8 @@ Windows: пользователь принял обновлённый дизай
 - Maintain Russian and English README versions, preserving Lunar Cat and AGENTS.md branding rules.
 - Schedule after Lunar Tracks, Lunar Search and Lunar Recap 2.0; implementation requires separate approval.
 - Final performance pass: investigate brief freezes during rapid scrolling of thousands of album covers.
+
+## Lunar Interaction Standard (planned)
+After Lunar Settings & Localization, unify hover, selected, pressed, keyboard focus and disabled states across application controls, menus, lists, cards and dropdowns. Use shared dark-gold design tokens and reusable components, with smooth lightweight transitions and reduced-motion support. Preserve performance, accessibility and Lunar Cat. Extend the standard to other Lunar applications after Music Local acceptance.
+
+Windows Lunar Tracks 1.2: user accepted grouped Lunar Mix genre filtering and dropdown hover/selection feedback. Seven of nine visual sections accepted locally; GitHub publication of local patches is not yet confirmed.
