@@ -48,6 +48,17 @@ jobs:
         shell: pwsh
         run: .\installer\build.ps1
 
+      - name: Audit shipped Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check pip-audit
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to install dependency auditor' }
+          foreach ($kind in @('base','optional')) {
+            $site = if ($kind -eq 'base') { 'artifacts/payload/runtime/Lib/site-packages' } else { 'artifacts/payload/runtime/Optional/Lib/site-packages' }
+            python -m pip_audit --path $site --format json --output "artifacts/output/AUDIT-$kind.json" --progress-spinner off
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Dependency audit $kind returned exit code $LASTEXITCODE; review report before release" }
+          }
+
       - name: Upload build artifact for diagnostics
         uses: actions/upload-artifact@v4
         with:
@@ -62,12 +73,12 @@ jobs:
         with:
           tag_name: v0.3.0
           target_commitish: ${{ github.sha }}
-          name: Yandex Music Downloader Plus 0.3.0
+          name: Lunar Downloader 0.3.0
           prerelease: false
           make_latest: true
           overwrite_files: true
           body: |
-            Yandex Music Downloader Plus 0.3.0 — стабильный выпуск с полноценным графическим приложением Windows.
+            Lunar Downloader 0.3.0 — стабильный выпуск с полноценным графическим приложением Windows.
 
             ## Главное
             - Новое WPF-приложение на .NET Framework 4.8 с разделами «Загрузка», «Экспорт», «Восстановление», «Журналы» и «Настройки».
@@ -92,3 +103,7 @@ jobs:
           files: |
             artifacts/output/LunarDownloader-Setup-0.3.0.exe
             artifacts/output/SHA256SUMS.txt
+            artifacts/output/BUILD-SECURITY.json
+            artifacts/output/PAYLOAD-MANIFEST.json
+            artifacts/output/DEPENDENCIES-*.json
+            artifacts/output/AUDIT-*.json
