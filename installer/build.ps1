@@ -72,6 +72,21 @@ if ($LASTEXITCODE -ne 0) { throw 'Синтаксическая проверка 
 & $embeddedPython (Join-Path $repoRoot 'tools\test_source_export.py')
 if ($LASTEXITCODE -ne 0) { throw 'Тесты сериализации экспорта библиотеки не пройдены.' }
 
+# Gate installer creation on the offline core regression suite.
+$coreTests = @(
+    'test_safe_publish.py',
+    'test_backend_staging.py',
+    'test_retry_policy.py',
+    'test_metadata_retry.py'
+)
+for ($i = 0; $i -lt $coreTests.Count; $i++) {
+    Write-Progress -Activity 'Lunar Core tests' -Status $coreTests[$i] -PercentComplete ([int](100 * $i / $coreTests.Count))
+    Write-Host "Running $($coreTests[$i])"
+    & $embeddedPython -W error::ResourceWarning (Join-Path $repoRoot ('tools\' + $coreTests[$i])) -v
+    if ($LASTEXITCODE -ne 0) { throw "Core test failed: $($coreTests[$i])" }
+}
+Write-Progress -Activity 'Lunar Core tests' -Completed
+
 Push-Location (Join-Path $repoRoot 'tools\launcher')
 try {
     $env:GO111MODULE = 'on'
