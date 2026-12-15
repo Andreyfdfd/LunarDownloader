@@ -96,7 +96,7 @@ namespace DownloaderPlus
             FooterStatus.Text = message;
             StatusDot.Fill = busy
                 ? new SolidColorBrush(Color.FromRgb(251, 191, 36))
-                : new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                : new SolidColorBrush(Color.FromRgb(166, 223, 79));
             DownloadButton.IsEnabled = !busy;
             ExportButton.IsEnabled = !busy;
             RetryButton.IsEnabled = !busy;
@@ -111,7 +111,7 @@ namespace DownloaderPlus
             foreach (var button in FindVisualChildren<Button>(this).Where(b => b.Name.StartsWith("Nav", StringComparison.Ordinal)))
                 button.Background = Brushes.Transparent;
             if (selectedButton != null)
-                selectedButton.Background = new SolidColorBrush(Color.FromRgb(45, 35, 74));
+                selectedButton.Background = new SolidColorBrush(Color.FromRgb(48, 48, 53));
         }
 
         private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
@@ -150,7 +150,7 @@ namespace DownloaderPlus
 
         private void NavSettings_Click(object sender, RoutedEventArgs e)
         {
-            ShowPage(4, "Настройки", "Токен, пути и параметры работы Downloader Plus.", sender as Button);
+            ShowPage(4, "Настройки", "Токен, пути и параметры работы Lunar Downloader.", sender as Button);
         }
 
         private void BrowseMusic_Click(object sender, RoutedEventArgs e)
