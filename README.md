@@ -101,3 +101,9 @@
 - tools/backends — независимый API backend, CLI-мост и сведения о лицензии.
 - installer — Inno Setup и воспроизводимый Windows build.
 - .github/workflows/release-windows-installer.yml — Windows CI и публикация релиза.
+
+## Участники разработки и талисман
+
+<img src="assets/lunar-cat.svg" width="112" alt="Happy Lunar Cat">
+
+**Lunar Cat** — официальный талисман экосистемы Lunar, почётный участник без вклада в исходный код.
