@@ -111,6 +111,12 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'tools\test_source_export.py') -Dest
 New-Item -ItemType Directory -Force -Path (Join-Path $payload 'tools\backends') | Out-Null
 Copy-Item -Path (Join-Path $repoRoot 'tools\backends\*') -Destination (Join-Path $payload 'tools\backends') -Recurse -Force
 
+# Remove generated Python bytecode from project helpers before packaging.
+$helperRoot = Join-Path $payload 'tools'
+Get-ChildItem -LiteralPath $helperRoot -Directory -Recurse -Filter '__pycache__' | Sort-Object FullName -Descending | Remove-Item -Recurse -Force
+Get-ChildItem -LiteralPath $helperRoot -File -Recurse | Where-Object { $_.Extension -in @('.pyc','.pyo') } | Remove-Item -Force
+Write-Host 'Project helper payload cleanup: OK'
+
 # Build the native-looking WPF desktop client for .NET Framework 4.8.
 # This framework is included with Windows 10 22H2 / Windows 11 and avoids
 # requiring the user to install a separate .NET runtime.
