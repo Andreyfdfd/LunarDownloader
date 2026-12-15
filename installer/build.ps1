@@ -212,5 +212,30 @@ Remove-Item -LiteralPath $settingsFile -Force -ErrorAction SilentlyContinue
 
 $hash = (Get-FileHash -LiteralPath $setupExe -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $([IO.Path]::GetFileName($setupExe))" | Set-Content -LiteralPath (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Encoding ASCII
+# Record the exact shipped payload and signature status for release review.
+$manifest = @(
+    Get-ChildItem -LiteralPath $payload -Recurse -File | Sort-Object FullName | ForEach-Object {
+        [ordered]@{
+            path = $_.FullName.Substring($payload.Length + 1).Replace('\','/')
+            bytes = $_.Length
+            sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+)
+$manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'PAYLOAD-MANIFEST.json') -Encoding UTF8
+$setupSignature = Get-AuthenticodeSignature -FilePath $setupExe
+[ordered]@{
+    installer = [IO.Path]::GetFileName($setupExe)
+    sha256 = $hash
+    authenticode = [string]$setupSignature.Status
+    python = $pythonVersion
+    antivirusScan = 'Not performed by this build'
+} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory 'BUILD-SECURITY.json') -Encoding UTF8
+foreach ($site in @($baseSite, $optionalSite)) {
+    $label = if ($site -eq $baseSite) { 'base' } else { 'optional' }
+    $inventory = & python -m pip list --path $site --format=json --disable-pip-version-check
+    if ($LASTEXITCODE -ne 0) { throw "Dependency inventory failed: $label" }
+    $inventory | Set-Content -LiteralPath (Join-Path $OutputDirectory "DEPENDENCIES-$label.json") -Encoding UTF8
+}
 Write-Host "Готово: $setupExe" -ForegroundColor Green
 Write-Host "SHA-256: $hash" -ForegroundColor Green
