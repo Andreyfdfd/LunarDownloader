@@ -25,6 +25,7 @@ OutputDir={#OutputDir}
 OutputBaseFilename=LunarDownloader-Setup-{#AppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
+SetupIconFile={#PayloadDir}\app\lunar-moon.ico
 WizardStyle=modern
 SetupLogging=yes
 UninstallDisplayName=Lunar Downloader
