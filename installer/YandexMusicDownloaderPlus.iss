@@ -1,4 +1,4 @@
-#define AppName "Yandex Music Downloader Plus"
+#define AppName "Lunar Downloader"
 #define AppVersion "0.3.0"
 #define AppPublisher "Andreyfdfd"
 #ifndef PayloadDir
@@ -13,22 +13,22 @@ AppId={{7D6408D0-DAA1-4CE4-98F8-C3DE9B6D1B4C}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-AppPublisherURL=https://github.com/Andreyfdfd/YandexMusicDownloaderPlus
+AppPublisherURL=https://github.com/Andreyfdfd/LunarDownloader
 DefaultDirName={localappdata}\Programs\YandexMusicDownloaderPlus
-DefaultGroupName=Yandex Music Downloader Plus
+DefaultGroupName=Lunar Downloader
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir={#OutputDir}
-OutputBaseFilename=YandexMusicDownloaderPlus-Setup-{#AppVersion}
+OutputBaseFilename=LunarDownloader-Setup-{#AppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 SetupLogging=yes
-UninstallDisplayName=Yandex Music Downloader Plus
-UninstallDisplayIcon={app}\app\DownloaderPlus.exe
+UninstallDisplayName=Lunar Downloader
+UninstallDisplayIcon={app}\app\LunarDownloader.exe
 CloseApplications=no
 
 [Types]
@@ -37,7 +37,7 @@ Name: "compact"; Description: "Основная программа"
 Name: "custom"; Description: "Выбор компонентов"; Flags: iscustom
 
 [Components]
-Name: "core"; Description: "Графическое приложение Downloader Plus, PowerShell-движок и встроенный Python 3.14"; Types: full compact custom; Flags: fixed
+Name: "core"; Description: "Графическое приложение Lunar Downloader, PowerShell-движок и встроенный Python 3.14"; Types: full compact custom; Flags: fixed
 Name: "fallback"; Description: "Предустановить резервный источник yt-dlp и плагин Яндекс Музыки"; Types: full
 Name: "docs"; Description: "Инструкции и сведения о проекте"; Types: full custom
 
@@ -60,12 +60,12 @@ Source: "{#PayloadDir}\README.md"; DestDir: "{app}\docs"; Components: docs; Flag
 Source: "{#PayloadDir}\ПРОЧТИ_МЕНЯ.txt"; DestDir: "{app}\docs"; Components: docs; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Yandex Music Downloader Plus\Downloader Plus"; Filename: "{app}\app\DownloaderPlus.exe"; Components: core
-Name: "{autoprograms}\Yandex Music Downloader Plus\Консольная версия"; Filename: "{app}\Запустить_загрузку.bat"; Components: core
-Name: "{autodesktop}\Downloader Plus"; Filename: "{app}\app\DownloaderPlus.exe"; Components: core; Tasks: desktopicon
+Name: "{autoprograms}\Lunar Downloader\Lunar Downloader"; Filename: "{app}\app\LunarDownloader.exe"; Components: core
+Name: "{autoprograms}\Lunar Downloader\Консольная версия"; Filename: "{app}\Запустить_загрузку.bat"; Components: core
+Name: "{autodesktop}\Lunar Downloader"; Filename: "{app}\app\LunarDownloader.exe"; Components: core; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\app\DownloaderPlus.exe"; Description: "Запустить Yandex Music Downloader Plus"; Flags: postinstall nowait skipifsilent unchecked; Components: core
+Filename: "{app}\app\LunarDownloader.exe"; Description: "Запустить Lunar Downloader"; Flags: postinstall nowait skipifsilent unchecked; Components: core
 
 [Code]
 var
