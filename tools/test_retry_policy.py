@@ -12,7 +12,9 @@ class RetryTests(unittest.TestCase):
     def test_terminal(self):
         for code in (401, 403, 404, 429):
             with self.subTest(code=code):
-                op = Mock(side_effect=HTTPError("https://example.invalid", code, "", {}, None))
+                error = HTTPError("https://example.invalid", code, "", {}, None)
+                self.addCleanup(error.close)
+                op = Mock(side_effect=error)
                 with self.assertRaises(HTTPError):
                     retry_request(op, lambda: False, sleep=lambda _: None)
                 self.assertEqual(op.call_count, 1)
@@ -30,7 +32,8 @@ class RetryTests(unittest.TestCase):
         op.assert_not_called()
 
     def test_rate_limit(self):
-        self.assertEqual(classify_error(HTTPError("https://example.invalid", 429, "", {}, None)), RetryDecision.DEFER)
+        with HTTPError("https://example.invalid", 429, "", {}, None) as error:
+            self.assertEqual(classify_error(error), RetryDecision.DEFER)
 
 if __name__ == "__main__":
     unittest.main()
