@@ -1,3 +1,9 @@
+<p align="center">
+  <img src="assets/branding/lunar-cat.svg" width="180" alt="Lunar Cat — официальный талисман экосистемы Lunar">
+</p>
+
+<p align="center"><em>Lunar Cat — официальный талисман экосистемы Lunar.</em></p>
+
 # Yandex Music Downloader Plus
 
 **Windows-приложение для загрузки, восстановления и резервного копирования музыкальной библиотеки Яндекс Музыки.**
