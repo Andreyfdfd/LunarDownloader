@@ -50,3 +50,12 @@
 После завершения визуальной доработки Windows проверить существующую Android-сборку (включая Lunar Mix, коммит `49ea006`) до начала новых мобильных доработок. Проверить на эмуляторе и, по возможности, физическом телефоне: интерфейс всех разделов, запуск, локальную медиатеку, обложки, воспроизведение, фоновые и системные кнопки, очередь, избранное и плейлисты. Зафиксировать замечания и согласовать дальнейший план. По возможности использовать уже установленные SDK/ADB без Codex.
 
 Windows: пользователь принял обновлённый дизайн раздела «Исполнители» после локального PowerShell-патча; публикация этого патча в GitHub пока не подтверждена.
+
+## Lunar Settings & Localization (planned)
+
+- Shared settings standard for Music Local Windows/Android, Lunar Downloader and Lunar Converter.
+- Russian by default; English selectable, persisted across restarts. Translate UI, errors, notifications and Lunar Cat messages without changing music metadata.
+- Settings include installed version, latest stable GitHub Release, manual update check and safe platform-specific update workflow with integrity verification and user consent.
+- Maintain Russian and English README versions, preserving Lunar Cat and AGENTS.md branding rules.
+- Schedule after Lunar Tracks, Lunar Search and Lunar Recap 2.0; implementation requires separate approval.
+- Final performance pass: investigate brief freezes during rapid scrolling of thousands of album covers.
