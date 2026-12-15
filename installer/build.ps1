@@ -124,6 +124,45 @@ $guiProject = Join-Path $repoRoot 'ui\DownloaderPlus\DownloaderPlus.csproj'
 $guiOutput = Join-Path $payload 'app'
 New-Item -ItemType Directory -Force -Path $guiOutput | Out-Null
 Write-Host 'Собираю графическое приложение Downloader Plus (WPF / .NET Framework 4.8)...'
+$moonDir = Split-Path -Parent $guiProject
+$moonPng = Join-Path $moonDir 'lunar-moon.png'
+$moonIco = Join-Path $moonDir 'lunar-moon.ico'
+[IO.File]::WriteAllBytes($moonPng, [Convert]::FromBase64String((Get-Content -LiteralPath (Join-Path $moonDir 'lunar-moon.png.base64') -Raw)))
+Add-Type -AssemblyName System.Drawing
+$sourceImage = [Drawing.Image]::FromFile($moonPng)
+try {
+    $frames = @()
+    foreach ($size in @(16,32,48,64,128,256)) {
+        $bitmap = New-Object Drawing.Bitmap($size,$size)
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        $stream = New-Object IO.MemoryStream
+        try {
+            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $scale = [Math]::Min($size / $sourceImage.Width, $size / $sourceImage.Height)
+            $w = [int]($sourceImage.Width * $scale)
+            $h = [int]($sourceImage.Height * $scale)
+            $graphics.DrawImage($sourceImage, [int](($size-$w)/2), [int](($size-$h)/2), $w, $h)
+            $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            $frames += ,$stream.ToArray()
+        } finally { $graphics.Dispose(); $bitmap.Dispose(); $stream.Dispose() }
+    }
+    $writer = New-Object IO.BinaryWriter([IO.File]::Create($moonIco))
+    try {
+        $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$frames.Count)
+        $offset = 6 + 16 * $frames.Count
+        $sizes = @(16,32,48,64,128,256)
+        for ($i=0; $i -lt $frames.Count; $i++) {
+            $dimension = [byte]($sizes[$i] % 256)
+            $writer.Write($dimension); $writer.Write($dimension)
+            $writer.Write([byte]0); $writer.Write([byte]0)
+            $writer.Write([uint16]1); $writer.Write([uint16]32)
+            $writer.Write([uint32]$frames[$i].Length); $writer.Write([uint32]$offset)
+            $offset += $frames[$i].Length
+        }
+        foreach ($frame in $frames) { $writer.Write([byte[]]$frame) }
+    } finally { $writer.Dispose() }
+} finally { $sourceImage.Dispose() }
+Copy-Item -LiteralPath $moonIco -Destination $guiOutput
 dotnet build $guiProject --configuration Release --output $guiOutput --verbosity minimal
 if ($LASTEXITCODE -ne 0) { throw 'Не удалось собрать графическое приложение WPF.' }
 $guiExe = Join-Path $guiOutput 'LunarDownloader.exe'
