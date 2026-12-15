@@ -82,6 +82,8 @@ begin
 end;
 
 procedure InitializeWizard();
+var
+  SavedMusicPath: AnsiString;
 begin
   MusicFolderPage := CreateInputDirPage(
     wpSelectTasks,
@@ -93,6 +95,9 @@ begin
   );
   MusicFolderPage.Add('Путь к музыкальной библиотеке:');
   MusicFolderPage.Values[0] := GetDefaultMusicPath();
+  if LoadStringFromFile(ExpandConstant('{userappdata}\YandexMusicDownloaderPlus\music-path.txt'), SavedMusicPath) then
+    if Trim(String(SavedMusicPath)) <> '' then
+      MusicFolderPage.Values[0] := Trim(String(SavedMusicPath));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
