@@ -1,4 +1,4 @@
-name: Build Windows installer and publish release
+name: Validate Windows installer
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - feature/backend-failover-and-library-export
       - feature/native-desktop-app
       - main
+      - feature/release-readiness
   pull_request:
     branches:
       - main
@@ -14,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: downloader-plus-windows-${{ github.ref }}
@@ -55,39 +56,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish stable Windows release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.3.0
-          target_commitish: ${{ github.sha }}
-          name: Yandex Music Downloader Plus 0.3.0
-          prerelease: false
-          make_latest: true
-          overwrite_files: true
-          body: |
-            Yandex Music Downloader Plus 0.3.0 — стабильный выпуск с полноценным графическим приложением Windows.
-
-            ## Главное
-            - Новое WPF-приложение на .NET Framework 4.8 с разделами «Загрузка», «Экспорт», «Восстановление», «Журналы» и «Настройки».
-            - Запуск тех же проверенных PowerShell/backend-сценариев, без переписывания самого движка загрузки.
-            - Живой вывод и прогресс, отмена операции, выбор музыкальной папки, настройка качества, текстов песен и задержки.
-            - Метаданные библиотеки экспортируются в CSV, JSON, TXT и XML без скачивания аудио.
-            - Последовательность backend: основной CLI → независимый API-клиент → опциональный yt-dlp с браузерной сессией после отдельного согласия.
-            - Поддержка ссылок на треки, альбомы, плейлисты и исполнителей в резервном API-клиенте.
-
-            ## Безопасность
-            - OAuth-токен хранится с помощью Windows DPAPI для текущего пользователя.
-            - Встроенный launcher не передаёт токен в командной строке основного процесса.
-            - Браузерные cookies используются только после явного согласия; ограничения доступа и тарифа не обходятся.
-            - Непроверенные результаты остаются в staging, существующие нормальные аудиофайлы автоматически не перезаписываются.
-
-            ## Совместимость
-            - Windows 10 22H2 / Windows 11, x64.
-            - Графический клиент построен на .NET Framework 4.8, который включён в поддерживаемые версии Windows.
-            - Портативный CPython 3.14 и backend-модули входят в установщик. Системные Python, Git и pip не нужны.
-
-            В релиз приложены SHA256SUMS.txt и установщик Windows. Установщик не подписан сертификатом издателя, поэтому SmartScreen может показать предупреждение.
-          files: |
-            artifacts/output/YandexMusicDownloaderPlus-Setup-0.3.0.exe
-            artifacts/output/SHA256SUMS.txt
