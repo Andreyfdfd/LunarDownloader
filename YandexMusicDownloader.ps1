@@ -1,6 +1,78 @@
 ﻿#requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 
+function Get-UnavailableTrackEntries([string]$Text) {
+    if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
+
+    $entries = New-Object 'System.Collections.Generic.List[object]'
+    $currentPass = ''
+    # Known output observed in live runs:
+    # [1866/6737] Трек Didier Marouani, Space - Just Blue не доступен для скачивания
+    $pattern = '(?i)^\s*\[(?<Index>\d+)\s*/\s*(?<Total>\d+)\]\s*(?:Трек\s+)?(?<Track>.+?)\s+(?<Message>не\s+доступен\s+для\s+скачивания|недоступен\s+для\s+скачивания|недоступна\s+для\s+скачивания|недоступно\s+для\s+скачивания|not\s+available\s+for\s+download|unavailable\s+for\s+download)\s*$'
+
+    foreach ($line in [regex]::Split($Text, '\r?\n')) {
+        if ($line -match '^\s*=+\s*(?<Pass>.+?)\s*=+\s*$') {
+            $currentPass = $Matches['Pass'].Trim()
+            continue
+        }
+        if ($line -match $pattern) {
+            [void]$entries.Add([pscustomobject]@{
+                TrackIndex    = [int]$Matches['Index']
+                PlaylistTotal = [int]$Matches['Total']
+                Track         = $Matches['Track'].Trim()
+                Message       = $line.Trim()
+                Pass          = $currentPass
+            })
+        }
+    }
+    return @($entries.ToArray())
+}
+
+function Get-ErrorLines([string]$Text) {
+    if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
+    $pattern = '(?i)(Traceback|Unhandled exception|\bException\b|^\s*(?:ERROR|FATAL)\b|ошиб(?:ка|ки|ок)|не удалось|невозможно|недоступ|smart_preview|preview stream|\bfailed\b|HTTP\s+(?:403|404|429|5\d\d))'
+    $knownUnavailablePattern = '(?i)(?:не\s+доступен|недоступен|недоступна|недоступно)\s+для\s+скачивания|not\s+available\s+for\s+download|unavailable\s+for\s+download'
+    $lines = [regex]::Split($Text, '\r?\n')
+    $errorLinesFound = @($lines | Where-Object {
+        ($_ -match $pattern) -and
+        ($_ -notmatch $knownUnavailablePattern) -and
+        ($_ -notmatch '(?i)\b0\s+failed\b|(?:ошибок|ошибки)\s*[:=]?\s*0')
+    })
+    return $errorLinesFound
+}
+
+function Get-UnavailableTrackSummary([object[]]$Entries) {
+    if ($null -eq $Entries -or $Entries.Count -eq 0) { return @() }
+    return @(
+        $Entries |
+            Group-Object -Property { '{0}/{1}|{2}' -f $_.TrackIndex, $_.PlaylistTotal, $_.Track } |
+            ForEach-Object {
+                $entryGroup = $_
+                $firstEntry = $entryGroup.Group[0]
+                [pscustomobject]@{
+                    TrackIndex    = $firstEntry.TrackIndex
+                    PlaylistTotal = $firstEntry.PlaylistTotal
+                    Track         = $firstEntry.Track
+                    Attempts      = $entryGroup.Count
+                    Passes        = (($entryGroup.Group | Select-Object -ExpandProperty Pass -Unique) -join '; ')
+                    Messages      = (($entryGroup.Group | Select-Object -ExpandProperty Message -Unique) -join ' | ')
+                }
+            } |
+            Sort-Object TrackIndex, Track
+    )
+}
+
+# Orbit reads a local log without initializing credentials or the interactive menu.
+if ($args.Count -eq 1 -and $args[0] -eq 'OrbitLogSummary') {
+    $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)
+    try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    $entries = @(Get-UnavailableTrackEntries -Text $text)
+    $summary = @(Get-UnavailableTrackSummary -Entries $entries)
+    $other = @(Get-ErrorLines -Text $text)
+    [Console]::WriteLine(('{0},{1},{2}' -f $summary.Count, $entries.Count, $other.Count))
+    exit 0
+}
+
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $bundledDownloader = Join-Path $scriptRoot 'runtime\Scripts\yandex-music-downloader.exe'
 if (Test-Path -LiteralPath $bundledDownloader -PathType Leaf) {
@@ -537,7 +609,7 @@ function Invoke-PlaylistMetadataExport([string]$SourceUrl, [string]$PythonExe, [
         $rawOutput = (& $PythonExe $helperPath export --url $SourceUrl --output-dir $OutputDir --prefix $Prefix --delay $DelaySeconds 2>&1 | Out-String).Trim()
         $exitCode = $LASTEXITCODE
         if ($exitCode -ne 0) {
-            return [pscustomobject]@{ Success = $false; Error = "Экспортёр завершился с кодом $exitCode. $rawOutput"; Files = $null; Count = 0 }
+            return [pscustomobject]@{ Success = $false; Error = "Экспортёр завершился с кодом $exitCode."; Files = $null; Count = 0 }
         }
         $jsonResultLine = @(
             $rawOutput -split '\r?\n' |
@@ -548,12 +620,12 @@ function Invoke-PlaylistMetadataExport([string]$SourceUrl, [string]$PythonExe, [
                 Select-Object -Last 1
         )
         if ($jsonResultLine.Count -eq 0) {
-            return [pscustomobject]@{ Success = $false; Error = "Экспортёр не вернул JSON-результат. Вывод: $rawOutput"; Files = $null; Count = 0 }
+            return [pscustomobject]@{ Success = $false; Error = "Экспортёр не вернул JSON-результат"; Files = $null; Count = 0 }
         }
         try {
             $payload = $jsonResultLine[0] | ConvertFrom-Json -ErrorAction Stop
         } catch {
-            return [pscustomobject]@{ Success = $false; Error = "Не удалось разобрать результат экспорта: $($_.Exception.Message). Вывод: $rawOutput"; Files = $null; Count = 0 }
+            return [pscustomobject]@{ Success = $false; Error = "Не удалось разобрать результат экспорта"; Files = $null; Count = 0 }
         }
         if (-not $payload.success -or [int]$payload.count -le 0) {
             return [pscustomobject]@{ Success = $false; Error = 'Источник не вернул ни одной композиции для экспорта.'; Files = $payload.files; Count = [int]$payload.count }
@@ -580,10 +652,78 @@ function Get-NormalizedAudioBasePath([string]$Path) {
     return $fullPath.ToLowerInvariant()
 }
 
+function Resolve-LibraryChildPath([string]$RootPath, [string]$RelativePath) {
+    if ([string]::IsNullOrWhiteSpace($RootPath) -or
+        [string]::IsNullOrWhiteSpace($RelativePath)) {
+        throw 'Empty library path.'
+    }
+
+    if ([IO.Path]::IsPathRooted($RelativePath) -or
+        $RelativePath.Contains(':')) {
+        throw 'Rooted or device path rejected.'
+    }
+
+    $parts = $RelativePath -split '[\\/]'
+
+    foreach ($part in $parts) {
+        if ([string]::IsNullOrWhiteSpace($part) -or
+            $part -eq '.' -or $part -eq '..' -or
+            $part.EndsWith('.') -or $part.EndsWith(' ') -or
+            $part.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or
+            $part -match '^(?i:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)') {
+            throw 'Unsafe path component.'
+        }
+    }
+
+    $root = [IO.Path]::GetFullPath($RootPath)
+    $prefix = $root.TrimEnd([char[]]@('\','/')) +
+        [IO.Path]::DirectorySeparatorChar
+
+    $target = [IO.Path]::GetFullPath(
+        [IO.Path]::Combine($root, $RelativePath)
+    )
+
+    if (-not $target.StartsWith(
+        $prefix, [StringComparison]::OrdinalIgnoreCase
+    ) -or $target -eq $prefix) {
+        throw 'Path escapes library root.'
+    }
+
+    $cursor = $target
+
+    while (-not [string]::IsNullOrWhiteSpace($cursor)) {
+        if (Test-Path -LiteralPath $cursor) {
+            $item = Get-Item -LiteralPath $cursor -Force -ErrorAction Stop
+
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Reparse point rejected.'
+            }
+        }
+
+        $parent = [IO.Path]::GetDirectoryName($cursor)
+
+        if ([string]::IsNullOrWhiteSpace($parent) -or
+            $parent -eq $cursor) {
+            break
+        }
+
+        $cursor = $parent
+    }
+
+    return $target
+}
+
+function Test-RecoveryCancelled {
+    return (
+        -not [string]::IsNullOrWhiteSpace($env:YMDPLUS_GUI_CANCEL_FILE) -and
+        (Test-Path -LiteralPath $env:YMDPLUS_GUI_CANCEL_FILE)
+    )
+}
+
 function Get-TrackAudioFiles([string]$RootPath, [string]$RelativeBasePath) {
     if ([string]::IsNullOrWhiteSpace($RootPath) -or [string]::IsNullOrWhiteSpace($RelativeBasePath)) { return @() }
     $relative = $RelativeBasePath.Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-    $basePath = Join-Path $RootPath $relative
+    $basePath = Resolve-LibraryChildPath -RootPath $RootPath -RelativePath $relative
     $directory = Split-Path -Parent $basePath
     $baseName = Split-Path -Leaf $basePath
     if ([string]::IsNullOrWhiteSpace($directory) -or -not (Test-Path -LiteralPath $directory -PathType Container)) { return @() }
@@ -592,7 +732,8 @@ function Get-TrackAudioFiles([string]$RootPath, [string]$RelativeBasePath) {
     return @(Get-ChildItem -LiteralPath $directory -File -ErrorAction SilentlyContinue |
         Where-Object {
             ([System.IO.Path]::GetFileNameWithoutExtension($_.Name) -ieq $baseName) -and
-            ($extensions -contains $_.Extension.ToLowerInvariant())
+            ($extensions -contains $_.Extension.ToLowerInvariant()) -and
+             -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
         })
 }
 
@@ -936,7 +1077,7 @@ function Move-CandidateFilesToQuarantine([object[]]$Queue, [string]$RootPath, [b
     $seenPaths = @{}
     foreach ($candidate in @($Queue)) {
         foreach ($file in @(Get-TrackAudioFiles -RootPath $RootPath -RelativeBasePath ([string]$candidate.RelativeBasePath))) {
-            if ($OnlyZeroLength -and $file.Length -ne 0) { continue }
+            if ($file.Length -ne 0) { continue }
             if ($seenPaths.ContainsKey($file.FullName)) { continue }
             $seenPaths[$file.FullName] = $true
             [void]$filesToMove.Add($file)
@@ -955,10 +1096,16 @@ function Move-CandidateFilesToQuarantine([object[]]$Queue, [string]$RootPath, [b
     $moved = 0
     foreach ($file in $filesToMove) {
         $relative = $file.FullName.Substring($trimmedRoot.Length).TrimStart([char[]]@('\','/'))
-        $target = Join-Path $qPath $relative
+        $target = Resolve-LibraryChildPath -RootPath $qPath -RelativePath $relative
         try {
             New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force -ErrorAction Stop | Out-Null
-            Move-Item -LiteralPath $file.FullName -Destination $target -ErrorAction Stop
+            $current = Get-Item -LiteralPath $file.FullName -Force -ErrorAction Stop
+            if ($current.Length -ne 0 -or
+                ($current.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                continue
+            }
+            [void](Resolve-LibraryChildPath -RootPath $RootPath -RelativePath $relative)
+            [IO.File]::Move($current.FullName, $target)
             $moved++
         } catch {
             Write-Host "Не удалось переместить в карантин $($file.FullName): $($_.Exception.Message)" -ForegroundColor Yellow
@@ -1028,7 +1175,9 @@ function Invoke-YtDlpRecoveryTrack([object]$Candidate, [string]$PythonExe, [stri
     if ([string]::IsNullOrWhiteSpace($stageKey)) { $stageKey = [string]$Candidate.TrackId }
     $stageKey = $stageKey -replace '[^A-Za-z0-9_-]', '_'
     $trackStage = Join-Path $StagingRoot $stageKey
-    New-Item -ItemType Directory -Path $trackStage -Force | Out-Null
+    $trackStage = $trackStage + "-" + [guid]::NewGuid().ToString("N")
+    [void](Resolve-LibraryChildPath -RootPath $StagingRoot -RelativePath ([IO.Path]::GetFileName($trackStage)))
+    New-Item -ItemType Directory -Path $trackStage -ErrorAction Stop | Out-Null
     $outputPattern = Join-Path $trackStage 'track.%(ext)s'
     $args = @('-m','yt_dlp','--cookies-from-browser',$Browser,'--no-playlist','--no-overwrites','--embed-metadata','--embed-thumbnail','--output',$outputPattern,[string]$Candidate.TrackUrl)
     Write-Host "  Резервный источник: $($Candidate.TrackTitle)" -ForegroundColor DarkCyan
@@ -1050,9 +1199,10 @@ function Invoke-YtDlpRecoveryTrack([object]$Candidate, [string]$PythonExe, [stri
         return [pscustomobject]@{ Success = $false; Path = ''; Details = "Резервный источник завершился с кодом $exitCode и не создал поддерживаемый аудиофайл. Staging: $trackStage" }
     }
     if ($exitCode -ne 0) {
-        Write-Host "yt-dlp завершился с кодом $exitCode, но оставил аудиофайл. Перед импортом проверю его читаемость и длительность." -ForegroundColor Yellow
+        return [pscustomobject]@{ Success = $false; Path = ""; Details = "yt-dlp failed: $exitCode. Files preserved in staging." }
     }
     $candidateFile = $files | Sort-Object Length -Descending | Select-Object -First 1
+    [void](Resolve-LibraryChildPath -RootPath $trackStage -RelativePath $candidateFile.Name)
     if (@('.m4a','.mp3','.flac') -notcontains $candidateFile.Extension.ToLowerInvariant()) {
         return [pscustomobject]@{ Success = $false; Path = $candidateFile.FullName; Details = "Формат $($candidateFile.Extension) основной загрузчик не распознаёт для --skip-existing; файл оставлен в staging для ручной проверки." }
     }
@@ -1063,13 +1213,18 @@ function Invoke-YtDlpRecoveryTrack([object]$Candidate, [string]$PythonExe, [stri
     }
 
     $relative = ([string]$Candidate.RelativeBasePath).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-    $targetBase = Join-Path $script:outputDir $relative
-    $targetPath = $targetBase + $candidateFile.Extension
+    $targetBase = Resolve-LibraryChildPath -RootPath $script:outputDir -RelativePath $relative
+    $targetPath = Resolve-LibraryChildPath -RootPath $script:outputDir -RelativePath ($relative + $candidateFile.Extension)
     New-Item -ItemType Directory -Path (Split-Path -Parent $targetPath) -Force | Out-Null
     if (Test-Path -LiteralPath $targetPath) {
         return [pscustomobject]@{ Success = $false; Path = $candidateFile.FullName; Details = "Целевой файл уже существует; результат оставлен в staging: $targetPath" }
     }
-    Move-Item -LiteralPath $candidateFile.FullName -Destination $targetPath -ErrorAction Stop
+    if (Test-RecoveryCancelled) {
+        return [pscustomobject]@{ Success = $false; Path = $candidateFile.FullName; Details = "Cancelled" }
+    }
+    [void](Resolve-LibraryChildPath -RootPath $trackStage -RelativePath ($candidateFile.FullName.Substring($trackStage.Length).TrimStart([char[]]@("\","/"))))
+    [void](Resolve-LibraryChildPath -RootPath $script:outputDir -RelativePath ($relative + $candidateFile.Extension))
+    [IO.File]::Move($candidateFile.FullName, $targetPath)
     return [pscustomobject]@{ Success = $true; Path = $targetPath; Details = ("Резервный файл проверен по длительности ({0:N1} с из ожидаемых {1:N1} с)." -f $duration.DurationSeconds, ([double]$Candidate.DurationMs / 1000.0)) }
 }
 
@@ -1099,7 +1254,9 @@ function Invoke-DirectApiRecoveryTrack([object]$Candidate, [string]$PythonExe, [
     if ([string]::IsNullOrWhiteSpace($stageKey)) { $stageKey = [string]$Candidate.TrackId }
     $stageKey = $stageKey -replace '[^A-Za-z0-9_-]', '_'
     $trackStage = Join-Path $StagingRoot ("direct-api-" + $stageKey)
-    New-Item -ItemType Directory -Path $trackStage -Force | Out-Null
+    $trackStage = $trackStage + "-" + [guid]::NewGuid().ToString("N")
+    [void](Resolve-LibraryChildPath -RootPath $StagingRoot -RelativePath ([IO.Path]::GetFileName($trackStage)))
+    New-Item -ItemType Directory -Path $trackStage -ErrorAction Stop | Out-Null
     $backendQuality = if ($script:quality -eq '2') { 'flac' } else { 'auto' }
 
     $previousToken = $env:YMDPLUS_BACKEND_TOKEN
@@ -1143,7 +1300,7 @@ function Invoke-DirectApiRecoveryTrack([object]$Candidate, [string]$PythonExe, [
     } catch {
         return [pscustomobject]@{ Success = $false; Path = ''; Details = "Не удалось разобрать результат второго backend: $($_.Exception.Message)" }
     }
-    if (-not $payload.success) {
+    if ($exitCode -ne 0 -or -not $payload.success) {
         return [pscustomobject]@{ Success = $false; Path = ''; Details = [string]$payload.error }
     }
 
@@ -1151,6 +1308,12 @@ function Invoke-DirectApiRecoveryTrack([object]$Candidate, [string]$PythonExe, [
     if ([string]::IsNullOrWhiteSpace($candidatePath) -or -not (Test-Path -LiteralPath $candidatePath -PathType Leaf)) {
         return [pscustomobject]@{ Success = $false; Path = $candidatePath; Details = 'Второй backend сообщил об успехе, но аудиофайл в staging не найден.' }
     }
+    $candidatePath = [IO.Path]::GetFullPath($candidatePath)
+    $stagePrefix = $trackStage.TrimEnd([char[]]@("\","/")) + "\"
+    if (-not $candidatePath.StartsWith($stagePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Backend output escapes staging."
+    }
+    $candidatePath = Resolve-LibraryChildPath -RootPath $trackStage -RelativePath ($candidatePath.Substring($stagePrefix.Length))
     $candidateFile = Get-Item -LiteralPath $candidatePath -ErrorAction Stop
     if (@('.m4a','.mp3','.flac') -notcontains $candidateFile.Extension.ToLowerInvariant()) {
         return [pscustomobject]@{ Success = $false; Path = $candidateFile.FullName; Details = "Формат $($candidateFile.Extension) не поддерживается библиотекой; файл оставлен в staging." }
@@ -1163,13 +1326,18 @@ function Invoke-DirectApiRecoveryTrack([object]$Candidate, [string]$PythonExe, [
     }
 
     $relative = ([string]$Candidate.RelativeBasePath).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-    $targetBase = Join-Path $script:outputDir $relative
-    $targetPath = $targetBase + $candidateFile.Extension
+    $targetBase = Resolve-LibraryChildPath -RootPath $script:outputDir -RelativePath $relative
+    $targetPath = Resolve-LibraryChildPath -RootPath $script:outputDir -RelativePath ($relative + $candidateFile.Extension)
     New-Item -ItemType Directory -Path (Split-Path -Parent $targetPath) -Force | Out-Null
     if (Test-Path -LiteralPath $targetPath) {
         return [pscustomobject]@{ Success = $false; Path = $candidateFile.FullName; Details = "Целевой файл уже существует; результат оставлен в staging: $targetPath" }
     }
-    Move-Item -LiteralPath $candidateFile.FullName -Destination $targetPath -ErrorAction Stop
+    if (Test-RecoveryCancelled) {
+        return [pscustomobject]@{ Success = $false; Path = $candidateFile.FullName; Details = "Cancelled" }
+    }
+    [void](Resolve-LibraryChildPath -RootPath $trackStage -RelativePath ($candidateFile.FullName.Substring($trackStage.Length).TrimStart([char[]]@("\","/"))))
+    [void](Resolve-LibraryChildPath -RootPath $script:outputDir -RelativePath ($relative + $candidateFile.Extension))
+    [IO.File]::Move($candidateFile.FullName, $targetPath)
     return [pscustomobject]@{
         Success = $true
         Path = $targetPath
@@ -1178,6 +1346,12 @@ function Invoke-DirectApiRecoveryTrack([object]$Candidate, [string]$PythonExe, [
 }
 
 function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, [string]$LogsDir, [string]$RunTimestamp, [switch]$Automatic, [switch]$PrimaryAlreadyTried) {
+    if (Test-RecoveryCancelled) { return }
+    $previousText = Get-Content -LiteralPath $PreviousLogPath -Raw -ErrorAction Stop
+    if (Test-NonRecoverableRunFailure -Details $previousText) {
+        Write-Host "Recovery stopped: service restriction." -ForegroundColor Yellow
+        return
+    }
     $queueResult = Get-RetryQueueFromLog -PreviousLogPath $PreviousLogPath -OutputDir $script:outputDir -PythonExe $PythonExe -LogsDir $LogsDir -DelaySeconds $script:delay
     $queue = @($queueResult.Queue)
 
@@ -1252,35 +1426,6 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
         }
     }
 
-    if ($Automatic) {
-        $suspectExisting = New-Object 'System.Collections.Generic.List[object]'
-        $suspectSeen = @{}
-        foreach ($candidate in $queue) {
-            $candidateFiles = @(Get-TrackAudioFiles -RootPath $script:outputDir -RelativeBasePath ([string]$candidate.RelativeBasePath))
-            foreach ($file in $candidateFiles) {
-                if ($file.Length -le 0) { continue }
-                $expectedMs = 0.0
-                try { $expectedMs = [double]$candidate.DurationMs } catch { }
-                if ($expectedMs -le 0) { continue }
-
-                $probe = Test-AudioDuration -PythonExe $PythonExe -AudioPath $file.FullName -ExpectedDurationMs $candidate.DurationMs
-                if (-not $probe.Success -or -not $probe.ValidAgainstMetadata) {
-                    if (-not $suspectSeen.ContainsKey([string]$candidate.TrackKey)) {
-                        $suspectSeen[[string]$candidate.TrackKey] = $true
-                        [void]$suspectExisting.Add($candidate)
-                    }
-                }
-                break
-            }
-        }
-
-        if ($suspectExisting.Count -gt 0) {
-            Write-Host ("Найдено непустых файлов, которые не прошли проверку длительности/читаемости: {0}. Переношу их в карантин, не удаляя, чтобы можно было восстановить проверенную версию." -f $suspectExisting.Count) -ForegroundColor Yellow
-            $movedSuspect = Move-CandidateFilesToQuarantine -Queue @($suspectExisting.ToArray()) -RootPath $script:outputDir
-            Write-Host ("В карантин перемещено файлов: {0}. Папка: {1}" -f $movedSuspect.Moved, $movedSuspect.Path) -ForegroundColor Green
-        }
-    }
-
     $existingCandidates = New-Object 'System.Collections.Generic.List[object]'
     foreach ($candidate in $queue) {
         $candidateFiles = @(Get-TrackAudioFiles -RootPath $script:outputDir -RelativeBasePath ([string]$candidate.RelativeBasePath))
@@ -1309,7 +1454,13 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
     $results = New-Object 'System.Collections.Generic.List[object]'
     $originalUrl = $script:sourceUrl
 
+    try {
     for ($i = 0; $i -lt $queue.Count; $i++) {
+        if (Test-RecoveryCancelled) {
+            Write-Host "Recovery cancelled." -ForegroundColor Yellow
+            break
+        }
+        Write-Progress -Id 42 -Activity "Recovery queue" -Status "$($i + 1)/$($queue.Count)" -PercentComplete ([int](100 * $i / $queue.Count))
         $candidate = $queue[$i]
         Write-Host ''
         Write-Host ("[{0}/{1}] {2} — {3}" -f ($i + 1), $queue.Count, $candidate.Artists, $candidate.TrackTitle) -ForegroundColor Cyan
@@ -1326,11 +1477,16 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
         if (-not $PrimaryAlreadyTried) {
             $pass = Invoke-DownloadPass -PassName ("ВОССТАНОВЛЕНИЕ {0:D3} — ОСНОВНОЙ" -f ($i + 1)) -QualityValue $script:quality
         }
+        if (Test-RecoveryCancelled) { break }
+        if ($null -ne $pass -and (Test-NonRecoverableRunFailure -Details ($pass.Text -join " "))) {
+            Write-Host "Recovery stopped: service restriction." -ForegroundColor Yellow
+            break
+        }
         $afterFiles = @(Get-TrackAudioFiles -RootPath $script:outputDir -RelativeBasePath ([string]$candidate.RelativeBasePath))
         $newZeroFiles = @($afterFiles | Where-Object { $beforeFiles -notcontains $_.FullName.ToLowerInvariant() -and $_.Length -eq 0 })
         if ($newZeroFiles.Count -gt 0) {
             Write-Host 'Основной загрузчик оставил файл нулевого размера; он будет сохранён в карантине перед альтернативной попыткой.' -ForegroundColor Yellow
-            $zeroQuarantine = Move-CandidateFilesToQuarantine -Queue @($candidate) -RootPath $script:outputDir
+            $zeroQuarantine = Move-CandidateFilesToQuarantine -Queue @($candidate) -RootPath $script:outputDir -OnlyZeroLength $true
             if ($zeroQuarantine.Moved -gt 0) { Write-Host "Нулевой файл сохранён в карантине: $($zeroQuarantine.Path)" -ForegroundColor DarkGray }
             $afterFiles = @(Get-TrackAudioFiles -RootPath $script:outputDir -RelativeBasePath ([string]$candidate.RelativeBasePath))
         }
@@ -1348,7 +1504,8 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
                 } else {
                     Write-Host 'Не удалось проверить длительность нового файла; он будет сохранён в карантине перед альтернативной попыткой.' -ForegroundColor Yellow
                 }
-                $quarantined = Move-CandidateFilesToQuarantine -Queue @($candidate) -RootPath $script:outputDir
+                $quarantined = [pscustomobject]@{ Moved = 0; Path = "" }
+                Write-Host "Nonempty file preserved for manual validation." -ForegroundColor Yellow
                 if ($quarantined.Moved -gt 0) { Write-Host "Файл сохранён в карантине: $($quarantined.Path)" -ForegroundColor DarkGray }
             }
         }
@@ -1385,6 +1542,11 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
             $directDetails = $_.Exception.Message
         }
 
+        if (Test-RecoveryCancelled) { break }
+        if (Test-NonRecoverableRunFailure -Details $directDetails) {
+            Write-Host "Recovery stopped: service restriction." -ForegroundColor Yellow
+            break
+        }
         if (Test-NonRecoverableServiceFailure -Details $directDetails) {
             [void]$results.Add([pscustomobject]@{ TrackId = $candidate.TrackId; TrackKey = $candidate.TrackKey; Track = $candidate.TrackTitle; Status = 'Не повторялся: отказ сервиса/ограничение доступа'; Method = 'Независимый API backend'; Path = ''; Details = $directDetails })
             Write-Host "Сервис отклонил запрос; другие методы для этого трека не запускаются: $directDetails" -ForegroundColor Yellow
@@ -1417,7 +1579,10 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
         Write-Host "Не удалось восстановить: $($candidate.TrackTitle)" -ForegroundColor Red
     }
 
-    $script:sourceUrl = $originalUrl
+    } finally {
+        $script:sourceUrl = $originalUrl
+        Write-Progress -Id 42 -Activity "Recovery queue" -Completed
+    }
     $resultPath = Join-Path $LogsDir "recovery-results-$RunTimestamp.csv"
     $results.ToArray() | Export-Csv -LiteralPath $resultPath -NoTypeInformation -Encoding UTF8
     "Очередь восстановления по логу: $PreviousLogPath" | Out-File -FilePath $script:logPath -Encoding utf8 -Append
@@ -1846,46 +2011,6 @@ function Invoke-DownloadPass([string]$PassName, [string]$QualityValue) {
     }
 }
 
-function Get-UnavailableTrackEntries([string]$Text) {
-    if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
-
-    $entries = New-Object 'System.Collections.Generic.List[object]'
-    $currentPass = ''
-    # Known output observed in live runs:
-    # [1866/6737] Трек Didier Marouani, Space - Just Blue не доступен для скачивания
-    $pattern = '(?i)^\s*\[(?<Index>\d+)\s*/\s*(?<Total>\d+)\]\s*(?:Трек\s+)?(?<Track>.+?)\s+(?<Message>не\s+доступен\s+для\s+скачивания|недоступен\s+для\s+скачивания|недоступна\s+для\s+скачивания|недоступно\s+для\s+скачивания|not\s+available\s+for\s+download|unavailable\s+for\s+download)\s*$'
-
-    foreach ($line in [regex]::Split($Text, '\r?\n')) {
-        if ($line -match '^\s*=+\s*(?<Pass>.+?)\s*=+\s*$') {
-            $currentPass = $Matches['Pass'].Trim()
-            continue
-        }
-        if ($line -match $pattern) {
-            [void]$entries.Add([pscustomobject]@{
-                TrackIndex    = [int]$Matches['Index']
-                PlaylistTotal = [int]$Matches['Total']
-                Track         = $Matches['Track'].Trim()
-                Message       = $line.Trim()
-                Pass          = $currentPass
-            })
-        }
-    }
-    return @($entries.ToArray())
-}
-
-function Get-ErrorLines([string]$Text) {
-    if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
-    $pattern = '(?i)(Traceback|Unhandled exception|\bException\b|^\s*(?:ERROR|FATAL)\b|ошиб(?:ка|ки|ок)|не удалось|невозможно|недоступ|smart_preview|preview stream|\bfailed\b|HTTP\s+(?:403|404|429|5\d\d))'
-    $knownUnavailablePattern = '(?i)(?:не\s+доступен|недоступен|недоступна|недоступно)\s+для\s+скачивания|not\s+available\s+for\s+download|unavailable\s+for\s+download'
-    $lines = [regex]::Split($Text, '\r?\n')
-    $errorLinesFound = @($lines | Where-Object {
-        ($_ -match $pattern) -and
-        ($_ -notmatch $knownUnavailablePattern) -and
-        ($_ -notmatch '(?i)\b0\s+failed\b|(?:ошибок|ошибки)\s*[:=]?\s*0')
-    })
-    return $errorLinesFound
-}
-
 function Show-RunEnding([string]$Text, [int]$ExitCode, [object]$FileStats = $null) {
     $errorLines = @(Get-ErrorLines -Text $Text)
     $unavailableEntries = @(Get-UnavailableTrackEntries -Text $Text)
@@ -1929,27 +2054,6 @@ function Show-RunEnding([string]$Text, [int]$ExitCode, [object]$FileStats = $nul
     return ($ExitCode -ne 0 -or $errorLines.Count -gt 0)
 }
 
-
-function Get-UnavailableTrackSummary([object[]]$Entries) {
-    if ($null -eq $Entries -or $Entries.Count -eq 0) { return @() }
-    return @(
-        $Entries |
-            Group-Object -Property { '{0}/{1}|{2}' -f $_.TrackIndex, $_.PlaylistTotal, $_.Track } |
-            ForEach-Object {
-                $entryGroup = $_
-                $firstEntry = $entryGroup.Group[0]
-                [pscustomobject]@{
-                    TrackIndex    = $firstEntry.TrackIndex
-                    PlaylistTotal = $firstEntry.PlaylistTotal
-                    Track         = $firstEntry.Track
-                    Attempts      = $entryGroup.Count
-                    Passes        = (($entryGroup.Group | Select-Object -ExpandProperty Pass -Unique) -join '; ')
-                    Messages      = (($entryGroup.Group | Select-Object -ExpandProperty Message -Unique) -join ' | ')
-                }
-            } |
-            Sort-Object TrackIndex, Track
-    )
-}
 
 function Invoke-AnalyzeExistingLog {
     $logsDir = Join-Path $scriptRoot 'logs'

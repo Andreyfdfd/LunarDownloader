@@ -1,0 +1,4 @@
+
+process-id.txt
+__pycache__/
+*.pyc
