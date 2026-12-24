@@ -1203,6 +1203,11 @@ function Invoke-DirectApiRecoveryTrack([object]$Candidate, [string]$PythonExe, [
 }
 
 function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, [string]$LogsDir, [string]$RunTimestamp, [switch]$Automatic, [switch]$PrimaryAlreadyTried) {
+    $previousText = Get-Content -LiteralPath $PreviousLogPath -Raw -ErrorAction Stop
+    if (Test-NonRecoverableRunFailure -Details $previousText) {
+        Write-Host 'Восстановление остановлено: отказ сервиса или ограничение доступа.' -ForegroundColor Yellow
+        return
+    }
     $queueResult = Get-RetryQueueFromLog -PreviousLogPath $PreviousLogPath -OutputDir $script:outputDir -PythonExe $PythonExe -LogsDir $LogsDir -DelaySeconds $script:delay
     $queue = @($queueResult.Queue)
 
@@ -1277,34 +1282,8 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
         }
     }
 
-    if ($Automatic) {
-        $suspectExisting = New-Object 'System.Collections.Generic.List[object]'
-        $suspectSeen = @{}
-        foreach ($candidate in $queue) {
-            $candidateFiles = @(Get-TrackAudioFiles -RootPath $script:outputDir -RelativeBasePath ([string]$candidate.RelativeBasePath))
-            foreach ($file in $candidateFiles) {
-                if ($file.Length -le 0) { continue }
-                $expectedMs = 0.0
-                try { $expectedMs = [double]$candidate.DurationMs } catch { }
-                if ($expectedMs -le 0) { continue }
-
-                $probe = Test-AudioDuration -PythonExe $PythonExe -AudioPath $file.FullName -ExpectedDurationMs $candidate.DurationMs
-                if (-not $probe.Success -or -not $probe.ValidAgainstMetadata) {
-                    if (-not $suspectSeen.ContainsKey([string]$candidate.TrackKey)) {
-                        $suspectSeen[[string]$candidate.TrackKey] = $true
-                        [void]$suspectExisting.Add($candidate)
-                    }
-                }
-                break
-            }
-        }
-
-        if ($suspectExisting.Count -gt 0) {
-            Write-Host ("Найдено непустых файлов, которые не прошли проверку длительности/читаемости: {0}. Переношу их в карантин, не удаляя, чтобы можно было восстановить проверенную версию." -f $suspectExisting.Count) -ForegroundColor Yellow
-            $movedSuspect = Move-CandidateFilesToQuarantine -Queue @($suspectExisting.ToArray()) -RootPath $script:outputDir
-            Write-Host ("В карантин перемещено файлов: {0}. Папка: {1}" -f $movedSuspect.Moved, $movedSuspect.Path) -ForegroundColor Green
-        }
-    }
+    # Existing nonempty audio is never moved automatically on a probe failure.
+    # A failed probe can reflect a missing codec or temporary access error.
 
     $existingCandidates = New-Object 'System.Collections.Generic.List[object]'
     foreach ($candidate in $queue) {
@@ -1335,7 +1314,12 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
     $originalUrl = $script:sourceUrl
 
     for ($i = 0; $i -lt $queue.Count; $i++) {
+        if ($env:YMDPLUS_GUI_CANCEL_FILE -and (Test-Path -LiteralPath $env:YMDPLUS_GUI_CANCEL_FILE)) {
+            Write-Host 'Восстановление отменено. Необработанные позиции сохранены в исходной очереди.' -ForegroundColor Yellow
+            break
+        }
         $candidate = $queue[$i]
+        Write-Progress -Activity 'Восстановление музыки' -Status "$($i + 1) / $($queue.Count)" -PercentComplete ([int](100 * $i / $queue.Count))
         Write-Host ''
         Write-Host ("[{0}/{1}] {2} — {3}" -f ($i + 1), $queue.Count, $candidate.Artists, $candidate.TrackTitle) -ForegroundColor Cyan
         $existingNow = @(Get-TrackAudioFiles -RootPath $script:outputDir -RelativeBasePath ([string]$candidate.RelativeBasePath))
@@ -1351,11 +1335,15 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
         if (-not $PrimaryAlreadyTried) {
             $pass = Invoke-DownloadPass -PassName ("ВОССТАНОВЛЕНИЕ {0:D3} — ОСНОВНОЙ" -f ($i + 1)) -QualityValue $script:quality
         }
+        if ($null -ne $pass -and (Test-NonRecoverableRunFailure -Details $pass.Text)) {
+            Write-Host 'Восстановление остановлено: отказ сервиса или ограничение доступа.' -ForegroundColor Yellow
+            break
+        }
         $afterFiles = @(Get-TrackAudioFiles -RootPath $script:outputDir -RelativeBasePath ([string]$candidate.RelativeBasePath))
         $newZeroFiles = @($afterFiles | Where-Object { $beforeFiles -notcontains $_.FullName.ToLowerInvariant() -and $_.Length -eq 0 })
         if ($newZeroFiles.Count -gt 0) {
             Write-Host 'Основной загрузчик оставил файл нулевого размера; он будет сохранён в карантине перед альтернативной попыткой.' -ForegroundColor Yellow
-            $zeroQuarantine = Move-CandidateFilesToQuarantine -Queue @($candidate) -RootPath $script:outputDir
+            $zeroQuarantine = Move-CandidateFilesToQuarantine -Queue @($candidate) -RootPath $script:outputDir -OnlyZeroLength $true
             if ($zeroQuarantine.Moved -gt 0) { Write-Host "Нулевой файл сохранён в карантине: $($zeroQuarantine.Path)" -ForegroundColor DarkGray }
             $afterFiles = @(Get-TrackAudioFiles -RootPath $script:outputDir -RelativeBasePath ([string]$candidate.RelativeBasePath))
         }
@@ -1413,6 +1401,7 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
         if (Test-NonRecoverableServiceFailure -Details $directDetails) {
             [void]$results.Add([pscustomobject]@{ TrackId = $candidate.TrackId; TrackKey = $candidate.TrackKey; Track = $candidate.TrackTitle; Status = 'Не повторялся: отказ сервиса/ограничение доступа'; Method = 'Независимый API backend'; Path = ''; Details = $directDetails })
             Write-Host "Сервис отклонил запрос; другие методы для этого трека не запускаются: $directDetails" -ForegroundColor Yellow
+            if (Test-NonRecoverableRunFailure -Details $directDetails) { break }
             continue
         }
 
@@ -1442,6 +1431,7 @@ function Invoke-RetryFailedTracks([string]$PreviousLogPath, [string]$PythonExe, 
         Write-Host "Не удалось восстановить: $($candidate.TrackTitle)" -ForegroundColor Red
     }
 
+    Write-Progress -Activity 'Восстановление музыки' -Completed
     $script:sourceUrl = $originalUrl
     $resultPath = Join-Path $LogsDir "recovery-results-$RunTimestamp.csv"
     $results.ToArray() | Export-Csv -LiteralPath $resultPath -NoTypeInformation -Encoding UTF8
