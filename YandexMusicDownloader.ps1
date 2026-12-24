@@ -508,7 +508,7 @@ function Invoke-SourceInventory([string]$SourceUrl, [string]$PythonExe, [string]
         } catch {
             return [pscustomobject]@{ Success = $false; Tracks = @(); Error = "Не удалось разобрать ответ помощника состава источника: $($_.Exception.Message)" }
         }
-        if (-not $payload.success) {
+        if ($exitCode -ne 0 -or -not $payload.success) {
             return [pscustomobject]@{ Success = $false; Tracks = @(); Error = [string]$payload.error }
         }
         return [pscustomobject]@{ Success = $true; Tracks = @($payload.tracks); Error = ''; Count = [int]$payload.count }
@@ -580,10 +580,29 @@ function Get-NormalizedAudioBasePath([string]$Path) {
     return $fullPath.ToLowerInvariant()
 }
 
+function Resolve-LibraryChildPath([string]$RootPath, [string]$RelativePath) {
+    if ([string]::IsNullOrWhiteSpace($RootPath) -or [string]::IsNullOrWhiteSpace($RelativePath)) { throw 'Empty library path.' }
+    if ([System.IO.Path]::IsPathRooted($RelativePath) -or $RelativePath.Contains(':')) { throw 'Rooted or device path rejected.' }
+    $root = [System.IO.Path]::GetFullPath($RootPath).TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
+    $target = [System.IO.Path]::GetFullPath((Join-Path $root $RelativePath))
+    if (-not $target.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or $target -eq $root) { throw 'Path escapes library root.' }
+    $cursor = $target
+    while ($cursor.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -and $cursor -ne $root) {
+        if (Test-Path -LiteralPath $cursor) {
+            $item = Get-Item -LiteralPath $cursor -Force -ErrorAction Stop
+            if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Reparse point rejected.' }
+        }
+        $parent = Split-Path -Parent $cursor
+        if ([string]::IsNullOrEmpty($parent) -or $parent -eq $cursor) { break }
+        $cursor = $parent
+    }
+    return $target
+}
+
 function Get-TrackAudioFiles([string]$RootPath, [string]$RelativeBasePath) {
     if ([string]::IsNullOrWhiteSpace($RootPath) -or [string]::IsNullOrWhiteSpace($RelativeBasePath)) { return @() }
     $relative = $RelativeBasePath.Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-    $basePath = Join-Path $RootPath $relative
+    try { $basePath = Resolve-LibraryChildPath -RootPath $RootPath -RelativePath $relative } catch { return @() }
     $directory = Split-Path -Parent $basePath
     $baseName = Split-Path -Leaf $basePath
     if ([string]::IsNullOrWhiteSpace($directory) -or -not (Test-Path -LiteralPath $directory -PathType Container)) { return @() }
@@ -1063,7 +1082,7 @@ function Invoke-YtDlpRecoveryTrack([object]$Candidate, [string]$PythonExe, [stri
     }
 
     $relative = ([string]$Candidate.RelativeBasePath).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-    $targetBase = Join-Path $script:outputDir $relative
+    $targetBase = Resolve-LibraryChildPath -RootPath $script:outputDir -RelativePath $relative
     $targetPath = $targetBase + $candidateFile.Extension
     New-Item -ItemType Directory -Path (Split-Path -Parent $targetPath) -Force | Out-Null
     if (Test-Path -LiteralPath $targetPath) {
@@ -1151,6 +1170,12 @@ function Invoke-DirectApiRecoveryTrack([object]$Candidate, [string]$PythonExe, [
     if ([string]::IsNullOrWhiteSpace($candidatePath) -or -not (Test-Path -LiteralPath $candidatePath -PathType Leaf)) {
         return [pscustomobject]@{ Success = $false; Path = $candidatePath; Details = 'Второй backend сообщил об успехе, но аудиофайл в staging не найден.' }
     }
+    $stagePrefix = [System.IO.Path]::GetFullPath($trackStage).TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
+    $candidateFull = [System.IO.Path]::GetFullPath($candidatePath)
+    if (-not $candidateFull.StartsWith($stagePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        return [pscustomobject]@{ Success = $false; Path = ''; Details = 'Backend result outside staging rejected.' }
+    }
+    $candidatePath = Resolve-LibraryChildPath -RootPath $trackStage -RelativePath $candidateFull.Substring($stagePrefix.Length)
     $candidateFile = Get-Item -LiteralPath $candidatePath -ErrorAction Stop
     if (@('.m4a','.mp3','.flac') -notcontains $candidateFile.Extension.ToLowerInvariant()) {
         return [pscustomobject]@{ Success = $false; Path = $candidateFile.FullName; Details = "Формат $($candidateFile.Extension) не поддерживается библиотекой; файл оставлен в staging." }
@@ -1163,7 +1188,7 @@ function Invoke-DirectApiRecoveryTrack([object]$Candidate, [string]$PythonExe, [
     }
 
     $relative = ([string]$Candidate.RelativeBasePath).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-    $targetBase = Join-Path $script:outputDir $relative
+    $targetBase = Resolve-LibraryChildPath -RootPath $script:outputDir -RelativePath $relative
     $targetPath = $targetBase + $candidateFile.Extension
     New-Item -ItemType Directory -Path (Split-Path -Parent $targetPath) -Force | Out-Null
     if (Test-Path -LiteralPath $targetPath) {
